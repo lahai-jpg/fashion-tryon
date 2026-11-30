@@ -32,6 +32,13 @@
 
       async function loadFigures() {
         const status = document.getElementById("status");
+        
+        // Only logged-in people can see figures
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session) {
+          status.innerText = "Please log in on the try-on page to see your saved figures.";
+          return;
+        }
         const { data, error } = await supabase
           .from("figures")
           .select("*")
