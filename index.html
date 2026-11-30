@@ -38,6 +38,7 @@
         <p>Figure name: <input id="figureName" type="text" placeholder="e.g. Me"></p>
         <button id="saveButton">Save figure</button>
         <p id="saveStatus"></p>
+                <p><a href="figures.html">My saved figures</a></p>
       </div>
 
       <svg width="200" height="380" viewBox="0 0 200 380">
@@ -153,8 +154,17 @@
       for (const id of ["height", "chest", "waist", "hips", "inseam"]) {
         document.getElementById(id).addEventListener("input", updateMannequin);
       }
+      // If a saved figure was opened, fill in the form
+      const urlParams = new URLSearchParams(window.location.search);
+      for (const id of ["height", "chest", "waist", "hips", "inseam"]) {
+        if (urlParams.get(id)) {
+          document.getElementById(id).value = urlParams.get(id);
+        }
+      }
+      if (urlParams.get("name")) {
+        document.getElementById("figureName").value = urlParams.get("name");
+      }
       updateMannequin();
-
       function animate() {
         requestAnimationFrame(animate);
         body.rotation.y += 0.01;
