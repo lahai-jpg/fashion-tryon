@@ -35,7 +35,15 @@
         <p id="result"></p>
 
         <hr>
-        <p>Figure name: <input id="figureName" type="text" placeholder="e.g. Me"></p>
+        <p><b>Account</b></p>
+        <p>Email: <input id="email" type="email"></p>
+        <p>Password: <input id="password" type="password" placeholder="6+ characters"></p>
+        <button id="signUpButton">Sign up</button>
+        <button id="logInButton">Log in</button>
+        <button id="logOutButton">Log out</button>
+        <p id="authStatus"></p>
+
+        <hr>        <p>Figure name: <input id="figureName" type="text" placeholder="e.g. Me"></p>
         <button id="saveButton">Save figure</button>
         <p id="saveStatus"></p>
                 <p><a href="figures.html">My saved figures</a></p>
@@ -258,6 +266,46 @@
       }
 
       document.getElementById("saveButton").addEventListener("click", saveFigure);
+      
+      // ---------- Sign up, log in, log out ----------
+      const authStatus = document.getElementById("authStatus");
+
+      function showUser(user) {
+        authStatus.innerText = user ? "Logged in as " + user.email : "Not logged in.";
+      }
+
+      async function signUp() {
+        const email = document.getElementById("email").value.trim();
+        const password = document.getElementById("password").value;
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        if (error) {
+          authStatus.innerText = error.message;
+        } else if (!data.session) {
+          authStatus.innerText = "Check your email to confirm your account.";
+        }
+      }
+
+      async function logIn() {
+        const email = document.getElementById("email").value.trim();
+        const password = document.getElementById("password").value;
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+          authStatus.innerText = error.message;
+        }
+      }
+
+      async function logOut() {
+        await supabase.auth.signOut();
+      }
+
+      // Runs when the page loads and whenever someone logs in or out
+      supabase.auth.onAuthStateChange((event, session) => {
+        showUser(session ? session.user : null);
+      });
+
+      document.getElementById("signUpButton").addEventListener("click", signUp);
+      document.getElementById("logInButton").addEventListener("click", logIn);
+      document.getElementById("logOutButton").addEventListener("click", logOut);
     </script>
   </body>
 </html>
