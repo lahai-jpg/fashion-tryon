@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>My Saved Figures</title>
+    <style>
+      body { font-family: sans-serif; margin: 20px; }
+      table { border-collapse: collapse; }
+      th, td { border: 1px solid #ccc; padding: 6px 12px; text-align: left; }
+    </style>
+  </head>
+  <body>
+    <h1>My Saved Figures</h1>
+    <p><a href="index.html">Back to the try-on</a></p>
+    <p id="status">Loading...</p>
+    <table id="table" style="display:none">
+      <thead>
+        <tr>
+          <th>Name</th><th>Height</th><th>Chest</th><th>Waist</th>
+          <th>Hips</th><th>Inseam</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+
+    <script type="module">
+      import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+      const supabase = createClient(
+        "https://jgkoifvurnfxnxxrstdu.supabase.co",
+        "sb_publishable__GYcEJOcq1yVUW94TEeaPQ_5JRlJf83"
+      );
+
+      async function loadFigures() {
+        const status = document.getElementById("status");
+        const { data, error } = await supabase
+          .from("figures")
+          .select("*")
+          .order("created_at", { ascending: false });
+
+        if (error) {
+          status.innerText = "Could not load: " + error.message;
+          return;
+        }
+        if (data.length === 0) {
+          status.innerText = "No saved figures yet.";
+          return;
+        }
+
+        status.innerText = "";
+        document.getElementById("table").style.display = "table";
+        const rows = document.getElementById("rows");
+
+        for (const f of data) {
+          const tr = document.createElement("tr");
+
+          // Name and measurements (empty if missing)
+          for (const value of [f.name, f.height, f.chest, f.waist, f.hips, f.inseam]) {
+            const td = document.createElement("td");
+            td.textContent = value === null ? "" : value;
+            tr.appendChild(td);
+          }
+
+          // A link that opens this figure on the try-on page
+          const td = document.createElement("td");
+          const link = document.createElement("a");
+          const params = new URLSearchParams({
+            name: f.name,
+            height: f.height ?? "",
+            chest: f.chest ?? "",
+            waist: f.waist ?? "",
+            hips: f.hips ?? "",
+            inseam: f.inseam ?? ""
+          });
+          link.href = "index.html?" + params.toString();
+          link.textContent = "Open";
+          td.appendChild(link);
+          tr.appendChild(td);
+
+          rows.appendChild(tr);
+        }
+      }
+
+      loadFigures();
+    </script>
+  </body>
+</html>
