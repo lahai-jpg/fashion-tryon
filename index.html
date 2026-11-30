@@ -33,6 +33,11 @@
 
         <button id="fitButton">See my fit</button>
         <p id="result"></p>
+
+        <hr>
+        <p>Figure name: <input id="figureName" type="text" placeholder="e.g. Me"></p>
+        <button id="saveButton">Save figure</button>
+        <p id="saveStatus"></p>
       </div>
 
       <svg width="200" height="380" viewBox="0 0 200 380">
@@ -51,6 +56,13 @@
 
     <script type="module">
       import * as THREE from "three";
+      import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+
+      // ---------- Connection to your Supabase database ----------
+      const supabase = createClient(
+        "https://jgkoifvurnfxnxxrstdu.supabase.co",
+        "sb_publishable__GYcEJOcq1yVUW94TEeaPQ_5JRlJf83"
+      );
 
       // ---------- The 3D mannequin ----------
       const viewer = document.getElementById("viewer");
@@ -200,6 +212,42 @@
       }
 
       document.getElementById("fitButton").addEventListener("click", showResult);
+
+      // ---------- Saving a figure ----------
+      // Returns the number in a box, or null if it's empty
+      function numberOrNull(id) {
+        const v = Number(document.getElementById(id).value);
+        return v > 0 ? v : null;
+      }
+
+      async function saveFigure() {
+        const status = document.getElementById("saveStatus");
+        const name = document.getElementById("figureName").value.trim();
+
+        if (!name) {
+          status.innerText = "Please type a name for this figure first.";
+          return;
+        }
+
+        status.innerText = "Saving...";
+
+        const { error } = await supabase.from("figures").insert({
+          name: name,
+          height: numberOrNull("height"),
+          chest: numberOrNull("chest"),
+          waist: numberOrNull("waist"),
+          hips: numberOrNull("hips"),
+          inseam: numberOrNull("inseam")
+        });
+
+        if (error) {
+          status.innerText = "Could not save: " + error.message;
+        } else {
+          status.innerText = "Saved \"" + name + "\"!";
+        }
+      }
+
+      document.getElementById("saveButton").addEventListener("click", saveFigure);
     </script>
   </body>
 </html>
