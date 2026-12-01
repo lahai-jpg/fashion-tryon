@@ -501,7 +501,10 @@
       async function loadChart(csv) {
         if (charts[csv]) return charts[csv];
         const res = await fetch(csv);
-        const text = await res.text();
+               const text = (await res.text()).replace(/^\uFEFF/, "");
+        if (!res.ok || !text.startsWith("size")) {
+          throw new Error("the file starts with: " + text.slice(0, 60));
+        }
         const lines = text.trim().split(/\r?\n/);
         const header = lines[0].split(",").map(h => h.trim());
 
@@ -565,7 +568,7 @@
             select.appendChild(option);
           }
         } catch (e) {
-          document.getElementById("result").innerText = "Could not load the size chart.";
+          document.getElementById("result").innerText = "Could not load the size chart: " + e.message
         }
       }
 
@@ -623,7 +626,7 @@
           try {
             chart = await loadChart(def.csv);
           } catch (e) {
-            result.innerText = "Could not load the size chart.";
+            result.innerText = "Could not load the size chart: " + e.message
             return;
           }
 
