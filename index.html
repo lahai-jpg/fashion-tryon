@@ -6,6 +6,7 @@
       body { font-family: sans-serif; margin: 20px; }
       #wrap { display: flex; gap: 30px; flex-wrap: wrap; }
       #viewer { width: 300px; height: 420px; }
+      .optional { color: #666; font-size: 13px; }
     </style>
     <script type="importmap">
       { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -22,6 +23,22 @@
         <p>Waist: <input id="waist" type="number" placeholder="34"></p>
         <p>Hips: <input id="hips" type="number" placeholder="40"></p>
         <p>Inseam: <input id="inseam" type="number" placeholder="30"></p>
+
+        <p class="optional">Optional. Leave blank to estimate.</p>
+        <p>Shoulders (across): <input id="shoulders" type="number" placeholder="auto"></p>
+        <p>Thigh (around): <input id="thigh" type="number" placeholder="auto"></p>
+        <p>Upper arm (around): <input id="upperarm" type="number" placeholder="auto"></p>
+        <p>Neck (around): <input id="neck" type="number" placeholder="auto"></p>
+
+        <p>Body shape:
+          <select id="bodyShape">
+            <option value="balanced">Balanced</option>
+            <option value="pear">Pear (fuller hips and thighs)</option>
+            <option value="apple">Apple (fuller midsection)</option>
+            <option value="hourglass">Hourglass</option>
+            <option value="athletic">Athletic (broad shoulders)</option>
+          </select>
+        </p>
 
         <p>Garment:
           <select id="garment">
@@ -71,11 +88,20 @@
       //  position and size. The 3D figure and the flat
       //  silhouette both read from this, so they always agree.
       // =====================================================
-      const DEPTH = 0.74;               // bodies are shallower front-to-back than side-to-side
-      const K = 2 * Math.PI * 0.871;    // turns a measurement around the body into a half-width
       const SAMPLES = 120;              // how finely the body curve is drawn
 
-      // Average numbers used when a box is empty
+      // Body shapes. These adjust things your measurements don't cover.
+      //   shoulder = shoulder breadth, thigh = thigh thickness, arm = arm thickness,
+      //   neck = neck thickness, depth = how deep the torso is front-to-back
+      const SHAPES = {
+        balanced:  { shoulder: 1.00, thigh: 1.00, arm: 1.00, neck: 1.00, depth: 0.74 },
+        pear:      { shoulder: 0.93, thigh: 1.10, arm: 0.95, neck: 0.97, depth: 0.72 },
+        apple:     { shoulder: 1.00, thigh: 0.92, arm: 1.05, neck: 1.03, depth: 0.84 },
+        hourglass: { shoulder: 1.00, thigh: 1.04, arm: 0.95, neck: 0.97, depth: 0.72 },
+        athletic:  { shoulder: 1.10, thigh: 1.10, arm: 1.20, neck: 1.10, depth: 0.76 }
+      };
+
+      // Average numbers used when a main box is empty
       const defaults = { height: 68, chest: 40, waist: 34, hips: 40, inseam: 30 };
 
       function readBox(id) {
@@ -83,17 +109,28 @@
         return v > 0 ? v : defaults[id];
       }
 
+      // Optional boxes: a number, or null if left blank
+      function readOptional(id) {
+        const v = Number(document.getElementById(id).value);
+        return v > 0 ? v : null;
+      }
+
       function readMeasurements() {
         return {
           H: readBox("height"), c: readBox("chest"), w: readBox("waist"),
-          p: readBox("hips"), I: readBox("inseam")
+          p: readBox("hips"), I: readBox("inseam"),
+          shoulders: readOptional("shoulders"),
+          thigh: readOptional("thigh"),
+          upperArm: readOptional("upperarm"),
+          neck: readOptional("neck"),
+          shape: document.getElementById("bodyShape").value
         };
       }
 
       // A smooth curve of half-widths from the crotch up to the neck
       function buildProfile(model, chestC, waistC, hipsC) {
-        const { H, ys, sw } = model;
-        const aC = chestC / K, aW = waistC / K, aH = hipsC / K;
+        const { H, ys, sw, Kd, neckHalf } = model;
+        const aC = chestC / Kd, aW = waistC / Kd, aH = hipsC / Kd;
         const s = H * 0.014;
         const pts = [
           [0.85 * aH, ys.crotch],
@@ -102,9 +139,9 @@
           [aC, ys.chest],
           [aC * 0.3 + sw * 0.7, ys.shoulder - s],
           [sw * 0.92, ys.shoulder],
-          [0.056 * H, ys.shoulder + s],
-          [0.034 * H, ys.neckBase],
-          [0.031 * H, ys.neckTop]
+          [Math.max(0.056 * H, neckHalf * 1.6), ys.shoulder + s],
+          [neckHalf, ys.neckBase],
+          [neckHalf * 0.91, ys.neckTop]
         ].map(q => new THREE.Vector3(q[0], q[1], 0));
         const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
         return curve.getPoints(SAMPLES).map(q => new THREE.Vector2(Math.max(q.x, 0.5), q.y));
@@ -120,8 +157,13 @@
 
       function computeModel(m) {
         const { H, c, w, p, I } = m;
+        const sh = SHAPES[m.shape] || SHAPES.balanced;
         const L = H - I;                 // crotch to top of head
         const headH = 0.13 * H;
+
+        // Turns a measurement around the body into a half-width, using the shape's depth
+        const depth = sh.depth;
+        const Kd = 2 * Math.PI * Math.sqrt((1 + depth * depth) / 2);
 
         // Heights of landmarks (standard proportions, adjusted by your inseam)
         const ys = {
@@ -136,20 +178,25 @@
           neckTop: H - headH + 0.8
         };
 
-        const aC = c / K, aH = p / K;
-        const sw = 0.5 * aC + 0.0725 * H;   // half shoulder width: grows with height and chest
+        const aC = c / Kd, aH = p / Kd;
         const bulk = Math.sqrt(c / 40);     // bigger chest = a bit thicker arms
 
+        // Use your measurement if you gave one, otherwise estimate from height and shape
+        const sw = m.shoulders ? m.shoulders / 2 : (0.5 * aC + 0.0725 * H) * sh.shoulder;
+        const neckHalf = (m.neck ? m.neck : 0.213 * H * sh.neck) / Kd;
+        const thighR = m.thigh ? m.thigh / (2 * Math.PI) : aH * 0.5 * sh.thigh;
+        const rUp = m.upperArm ? m.upperArm / (2 * Math.PI) : 0.028 * H * bulk * sh.arm;
+
         const model = {
-          H, c, w, p, I, ys, sw, aC, aH, headH,
+          H, c, w, p, I, ys, sw, aC, aH, headH, depth, Kd, neckHalf,
           head: { halfWidth: headH * 0.39, halfDepth: headH * 0.42, centerY: H - headH / 2 },
           arm: {
             x: sw * 0.95 + 0.8, y: ys.shoulder - 0.6, tilt: 0.12,
             upperLen: 0.186 * H, foreLen: 0.146 * H, handLen: 0.108 * H,
-            rUp: 0.028 * H * bulk, rFore: 0.021 * H * bulk
+            rUp: rUp, rFore: rUp * 0.75
           },
           leg: {
-            x: aH * 0.5, thighR: aH * 0.5, kneeR: 0.035 * H, ankleR: 0.0235 * H,
+            x: Math.max(aH * 0.5, thighR), thighR: thighR, kneeR: 0.035 * H, ankleR: 0.0235 * H,
             ankleY: 0.039 * H, footHalfWidth: 0.028 * H, footHalfHeight: 0.02 * H,
             footHalfLength: 0.075 * H
           }
@@ -218,22 +265,22 @@
         return mesh;
       }
 
-      function addBodyPiece(points, material, offset) {
+      function addBodyPiece(points, material, offset, depth) {
         const shifted = points.map(v => new THREE.Vector2(v.x + offset, v.y));
         const mesh = new THREE.Mesh(new THREE.LatheGeometry(shifted, 40), material);
-        mesh.scale.z = DEPTH;
+        mesh.scale.z = depth;
         figure.add(mesh);
       }
 
       function render3D(model) {
         clearFigure();
-        const { H, c, w, p, ys, profile, ranges, b3 } = model;
+        const { H, c, w, p, profile, ranges, b3, depth } = model;
 
         // Body pieces, one per zone so each can be colored
         for (const z of ["hips", "waist", "chest"]) {
-          addBodyPiece(profile.slice(ranges[z][0], ranges[z][1] + 1), mats[z], 0);
+          addBodyPiece(profile.slice(ranges[z][0], ranges[z][1] + 1), mats[z], 0, depth);
         }
-        addBodyPiece(profile.slice(b3), plain, 0);   // shoulders and neck
+        addBodyPiece(profile.slice(b3), plain, 0, depth);   // shoulders and neck
 
         // Garment shell, just outside the body in the zones it covers
         if (currentGarment) {
@@ -245,7 +292,7 @@
               z === "waist" ? currentGarment.waist : w,
               z === "hips" ? currentGarment.hips : p
             );
-            addBodyPiece(gProfile.slice(ranges[z][0], ranges[z][1] + 1), shellMat, 0.35);
+            addBodyPiece(gProfile.slice(ranges[z][0], ranges[z][1] + 1), shellMat, 0.35, depth);
           }
         }
 
@@ -293,7 +340,7 @@
       function renderSilhouette(model) {
         const svg = document.getElementById("silhouette");
         svg.innerHTML = "";
-        const { H, ys, profile, ranges, b3 } = model;
+        const { H, profile, ranges, b3 } = model;
         const s = (372 - 8) / H;                     // pixels per inch
         const X = xi => 100 + xi * s;
         const Y = yi => 372 - yi * s;
@@ -364,9 +411,10 @@
         renderSilhouette(model);
       }
 
-      for (const id of ["height", "chest", "waist", "hips", "inseam"]) {
+      for (const id of ["height", "chest", "waist", "hips", "inseam", "shoulders", "thigh", "upperarm", "neck"]) {
         document.getElementById(id).addEventListener("input", rebuildFigure);
       }
+      document.getElementById("bodyShape").addEventListener("change", rebuildFigure);
 
       function animate() {
         requestAnimationFrame(animate);
@@ -441,7 +489,12 @@
           chest: numberOrNull("chest"),
           waist: numberOrNull("waist"),
           hips: numberOrNull("hips"),
-          inseam: numberOrNull("inseam")
+          inseam: numberOrNull("inseam"),
+          shoulders: numberOrNull("shoulders"),
+          thigh: numberOrNull("thigh"),
+          upper_arm: numberOrNull("upperarm"),
+          neck: numberOrNull("neck"),
+          body_shape: document.getElementById("bodyShape").value
         });
 
         if (error) {
@@ -494,10 +547,13 @@
 
       // ---------- Opening a saved figure ----------
       const urlParams = new URLSearchParams(window.location.search);
-      for (const id of ["height", "chest", "waist", "hips", "inseam"]) {
+      for (const id of ["height", "chest", "waist", "hips", "inseam", "shoulders", "thigh", "upperarm", "neck"]) {
         if (urlParams.get(id)) {
           document.getElementById(id).value = urlParams.get(id);
         }
+      }
+      if (urlParams.get("shape") && SHAPES[urlParams.get("shape")]) {
+        document.getElementById("bodyShape").value = urlParams.get("shape");
       }
       if (urlParams.get("name")) {
         document.getElementById("figureName").value = urlParams.get("name");
